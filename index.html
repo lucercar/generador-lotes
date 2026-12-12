@@ -37,6 +37,13 @@ margin:8px 0;
 font-size:18px;
 }
 
+.calendario{
+color:#b9bdc5;
+font-size:13px;
+line-height:1.4;
+margin:4px 0 12px;
+}
+
 .lote{
 margin-top:25px;
 font-size:42px;
@@ -62,6 +69,44 @@ button:hover{
 background:#1976d2;
 }
 
+.prueba-vencimiento{
+margin-top:18px;
+padding-top:16px;
+border-top:1px solid #484b52;
+}
+
+.prueba-vencimiento label{
+display:block;
+font-size:14px;
+color:#b9bdc5;
+margin-bottom:10px;
+}
+
+.prueba-vencimiento input{
+width:190px;
+padding:10px;
+border:1px solid #666;
+border-radius:6px;
+background:#202124;
+color:white;
+font-size:18px;
+text-align:center;
+}
+
+.prueba-vencimiento button{
+margin:12px 4px 0;
+font-size:14px;
+padding:10px 14px;
+}
+
+.secundario{
+background:#484b52;
+}
+
+.secundario:hover{
+background:#5a5e67;
+}
+
 </style>
 </head>
 
@@ -73,11 +118,22 @@ background:#1976d2;
 
 <div class="info" id="hora"></div>
 <div class="info" id="fechaProd"></div>
+<div class="calendario" id="calendario"></div>
 <div class="info" id="vencimiento"></div>
 
 <div class="lote" id="lote"></div>
 
-<button onclick="generar()">Actualizar</button>
+<button id="probarVencimiento" type="button" onclick="mostrarPruebaVencimiento()" aria-controls="pruebaVencimiento" aria-expanded="false">Probar otro vencimiento</button>
+
+<form class="prueba-vencimiento" id="pruebaVencimiento" onsubmit="event.preventDefault(); probarVencimiento()" hidden>
+<label for="fechaProduccionPrueba">Fecha de producción</label>
+<input id="fechaProduccionPrueba" type="date" min="0001-01-01" max="9999-12-31" required onchange="probarVencimiento()" oninput="this.setCustomValidity('')">
+<div class="calendario">Fecha elegida + 480 días</div>
+<div class="info" id="resultadoVencimiento" aria-live="polite" hidden></div>
+<div>
+<button class="secundario" type="button" onclick="restablecerVencimiento()">Cerrar</button>
+</div>
+</form>
 
 </div>
 
@@ -85,41 +141,111 @@ background:#1976d2;
 
 const DIAS_VENCIMIENTO = 480
 
-function semanaISO(d){
+function fechaProduccion(ahora){
+const fecha = new Date(ahora)
+if(ahora.getHours() < 6){
+fecha.setDate(fecha.getDate() - 1)
+}
+return fecha
+}
+
+function calcularVencimiento(fecha){
+const vencimiento = new Date(fecha)
+vencimiento.setDate(vencimiento.getDate() + DIAS_VENCIMIENTO)
+return vencimiento
+}
+
+function fechaParaInput(fecha){
+return String(fecha.getFullYear()).padStart(4,"0") + "-" +
+String(fecha.getMonth() + 1).padStart(2,"0") + "-" +
+String(fecha.getDate()).padStart(2,"0")
+}
+
+function mostrarPruebaVencimiento(){
+const formulario = document.getElementById("pruebaVencimiento")
+formulario.hidden = !formulario.hidden
+document.getElementById("probarVencimiento").setAttribute("aria-expanded", String(!formulario.hidden))
+if(!formulario.hidden){
+const entrada = document.getElementById("fechaProduccionPrueba")
+entrada.value = fechaParaInput(fechaProduccion(new Date()))
+entrada.setCustomValidity("")
+probarVencimiento()
+entrada.focus()
+}
+}
+
+function probarVencimiento(){
+const entrada = document.getElementById("fechaProduccionPrueba")
+const resultado = document.getElementById("resultadoVencimiento")
+const prueba = new Date(entrada.value + "T00:00:00")
+if(!/^\d{4}-\d{2}-\d{2}$/.test(entrada.value) ||
+!Number.isFinite(prueba.getTime()) || prueba.getFullYear() < 1 ||
+fechaParaInput(prueba) !== entrada.value){
+resultado.hidden = true
+entrada.setCustomValidity("Ingresá una fecha de producción válida.")
+entrada.reportValidity()
+return
+}
+entrada.setCustomValidity("")
+const vencimiento = calcularVencimiento(prueba)
+resultado.innerText = "Vencimiento: " + vencimiento.toLocaleDateString('es-AR', {
+day: '2-digit', month: '2-digit', year: 'numeric'
+})
+resultado.hidden = false
+}
+
+function restablecerVencimiento(){
+const entrada = document.getElementById("fechaProduccionPrueba")
+entrada.value = ""
+entrada.setCustomValidity("")
+document.getElementById("resultadoVencimiento").hidden = true
+document.getElementById("pruebaVencimiento").hidden = true
+document.getElementById("probarVencimiento").setAttribute("aria-expanded", "false")
+document.getElementById("probarVencimiento").focus()
+}
+
+function calendarioProduccion(d){
 d = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()))
+// La semana de producción va de domingo a sábado. El día siguiente
+// permite obtener su número y su año con el cálculo de semanas ISO.
+d.setUTCDate(d.getUTCDate() + 1)
 d.setUTCDate(d.getUTCDate() + 4 - (d.getUTCDay()||7))
-var yearStart = new Date(Date.UTC(d.getUTCFullYear(),0,1))
-return Math.ceil((((d - yearStart) / 86400000) + 1)/7)
+const año = d.getUTCFullYear()
+const yearStart = new Date(Date.UTC(año,0,1))
+const semana = Math.ceil((((d - yearStart) / 86400000) + 1)/7)
+// Trece períodos de cuatro semanas; la semana 53 se agrega a P13.
+const periodo = Math.min(Math.ceil(semana / 4), 13)
+const semanaPeriodo = semana - (periodo - 1) * 4
+return { año, semana, periodo, semanaPeriodo }
 }
 
 function generar(){
 
 const ahora = new Date()
-let fechaProd = new Date()
-
-if(ahora.getHours() < 6){
-fechaProd.setDate(fechaProd.getDate()-1)
-}
+const fechaProd = fechaProduccion(ahora)
 
 const dias = ["G","A","B","C","D","E","F"]
 const diaLetra = dias[fechaProd.getDay()]
 
-const semana = String(semanaISO(fechaProd)).padStart(2,"0")
+const calendario = calendarioProduccion(fechaProd)
+const semana = String(calendario.semana).padStart(2,"0")
 
 const turno = (ahora.getHours() >= 18 || ahora.getHours() < 6) ? "N" : "M"
 
-const año = String(fechaProd.getFullYear()).slice(-1)
+const año = String(calendario.año).slice(-1)
 
 const lote = año + semana + diaLetra + turno + "MER41"
 
-let venc = new Date(fechaProd)
-venc.setDate(venc.getDate() + DIAS_VENCIMIENTO)
+const venc = calcularVencimiento(fechaProd)
 
 document.getElementById("hora").innerText =
 "Hora actual: " + ahora.toLocaleTimeString('es-ES',{hour12:false})
 
 document.getElementById("fechaProd").innerText =
 "Fecha producción: " + fechaProd.toLocaleDateString()
+
+document.getElementById("calendario").innerText =
+"P" + calendario.periodo + "W" + calendario.semanaPeriodo
 
 document.getElementById("vencimiento").innerText =
 "Vencimiento: " + venc.toLocaleDateString()
